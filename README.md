@@ -17,3 +17,35 @@ parses timestamps, and sorts all rows chronologically.
 ## EDA Findings
 
 The SECOM data contains 1,567 wafers and 590 numeric sensors, and 32 sensors have more than 40% missing values. Using a variance threshold of `1e-5`, 148 sensors are constant or near-zero variance and are candidates for removal. The exact class distribution is 104 failures (6.64%) and 1,463 passes (93.36%), confirming severe class imbalance. Weekly failure rates show temporal drift, falling from 23.08% in the first week to 1.06% in the final week, with a later cluster around 8.88% in the week starting 5 October. Sensors `sensor_60`, `sensor_104`, `sensor_511`, `sensor_349`, `sensor_432`, and `sensor_435` show the strongest standardized pass-versus-fail separation among sensors with no more than 40% missing values. The chronological 70/15/15 split contains 1,096 training rows (78 failures), 235 validation rows (17 failures), and 236 test rows (9 failures). The test partition remains held out until final evaluation, while training comparisons use `RepeatedStratifiedKFold(n_splits=5, n_repeats=3, random_state=42)`.
+
+## Leakage-Safe Preprocessing
+
+Run `python src\run_preprocessing_experiments.py` to compare preprocessing options and ablations. The pipeline is implemented in [src/preprocessing.py](src/preprocessing.py), and the runner is [src/run_preprocessing_experiments.py](src/run_preprocessing_experiments.py). Each transformer learns its sensor drop-list, variance, imputation values, scaling parameters, correlation filter, engineered-feature statistics, and feature-selection model from the current training fold only. The fixed pipeline drops sensors with more than 40% training-fold missingness, applies `VarianceThreshold(1e-5)`, imputes, scales, removes one sensor from each pair above 0.95 absolute correlation, optionally selects features, and fits a class-weighted logistic regression. The engineered features use training-fold mean and standard deviation to count out-of-range sensors and calculate each run's mean absolute z-score. All scores below are averages across the same 15 repeated stratified folds of the 1,096-row training partition; the chronological validation and test partitions are not used in this comparison. Average precision is emphasized because failures are rare; F1 and failure recall are included for context.
+
+### Imputation and Feature-Selection Comparison
+
+| Option (other settings held fixed) | Average precision (mean ± SD) | F1 | Failure recall |
+|---|---:|---:|---:|
+| Median imputation, no indicators | 0.1763 ± 0.0584 | 0.1966 | 0.2775 |
+| Median imputation, indicators | 0.1723 ± 0.0576 | 0.2065 | 0.2864 |
+| KNN imputation, no indicators | 0.1819 ± 0.0598 | 0.1880 | 0.2647 |
+| KNN imputation, indicators | 0.1768 ± 0.0567 | 0.2070 | 0.2908 |
+| Mutual information, top 50 | 0.1657 ± 0.0561 | 0.2179 | 0.5203 |
+| L1 logistic, top 50 | 0.1576 ± 0.0581 | 0.1832 | 0.3169 |
+| ExtraTrees importance, top 50 | 0.1680 ± 0.0568 | 0.2211 | 0.4919 |
+
+### Preprocessing Ablation
+
+All rows use the same class-weighted logistic-regression estimator and median imputation. Each ablation changes only the named component relative to the full pipeline.
+
+| Configuration | Average precision (mean ± SD) | F1 | Failure recall |
+|---|---:|---:|---:|
+| Full preprocessing | 0.1728 ± 0.0582 | 0.2137 | 0.3075 |
+| No missingness filter | 0.1717 ± 0.0613 | 0.1872 | 0.2694 |
+| No variance filter | 0.1687 ± 0.0548 | 0.1844 | 0.2603 |
+| No standard scaling | 0.1739 ± 0.0593 | 0.2148 | 0.3261 |
+| No correlation filter | 0.1852 ± 0.0534 | 0.2112 | 0.2950 |
+| With missing indicators | 0.1733 ± 0.0592 | 0.2094 | 0.2950 |
+| With engineered features | 0.1763 ± 0.0584 | 0.1966 | 0.2775 |
+
+KNN without missing indicators has the highest average precision among the imputation options, although its F1 and failure recall are lower than the indicator variants. Mutual-information selection and ExtraTrees selection substantially increase failure recall compared with the unselected baseline, while ExtraTrees has the highest F1 among the selectors. Removing the correlation filter gives higher average precision in this ablation, so its value should be weighed against reduced dimensionality and stability rather than assumed. Omitting scaling modestly increases average precision, F1, and recall in this run; the full pipeline retains scaling as the fixed preprocessing choice for the planned modeling comparisons. Adding the two engineered features slightly improves average precision over the full baseline, but not F1 or recall. Fold-to-fold standard deviations are substantial, so these training-only results are exploratory and do not replace final chronological validation or the untouched test evaluation.
