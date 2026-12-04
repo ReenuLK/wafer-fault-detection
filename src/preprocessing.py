@@ -139,6 +139,7 @@ def build_preprocessing_pipeline(
     remove_correlated: bool = True,
     scale_features: bool = True,
     top_k: int = 50,
+    class_weight: str | None = "balanced",
 ) -> Pipeline:
     if imputation == "median":
         imputer = SimpleImputer(
@@ -186,7 +187,7 @@ def build_preprocessing_pipeline(
                 "classifier",
                 LogisticRegression(
                     solver="liblinear",
-                    class_weight="balanced",
+                    class_weight=class_weight,
                     max_iter=5000,
                     random_state=42,
                 ),

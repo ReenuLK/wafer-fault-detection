@@ -49,3 +49,18 @@ All rows use the same class-weighted logistic-regression estimator and median im
 | With engineered features | 0.1763 ± 0.0584 | 0.1966 | 0.2775 |
 
 KNN without missing indicators has the highest average precision among the imputation options, although its F1 and failure recall are lower than the indicator variants. Mutual-information selection and ExtraTrees selection substantially increase failure recall compared with the unselected baseline, while ExtraTrees has the highest F1 among the selectors. Removing the correlation filter gives higher average precision in this ablation, so its value should be weighed against reduced dimensionality and stability rather than assumed. Omitting scaling modestly increases average precision, F1, and recall in this run; the full pipeline retains scaling as the fixed preprocessing choice for the planned modeling comparisons. Adding the two engineered features slightly improves average precision over the full baseline, but not F1 or recall. Fold-to-fold standard deviations are substantial, so these training-only results are exploratory and do not replace final chronological validation or the untouched test evaluation.
+
+## Class-Imbalance Comparison
+
+Run `python src\run_imbalance_experiments.py` to compare imbalance strategies with the same logistic-regression estimator and the same fold-local preprocessing. The SMOTE and random-undersampling samplers are inside an `imblearn.pipeline.Pipeline`, so they resample only each outer training fold. The no-resampling strategy chooses an F1-maximizing decision threshold from out-of-fold probabilities generated within each outer training fold; its outer PR-AUC still uses continuous probabilities, since PR-AUC is threshold-independent. Results below use the 15 repeated stratified folds on the training partition only; neither chronological validation nor test data was used.
+
+| Strategy | PR-AUC (mean ± SD) | F1 | Failure recall | Tuned threshold |
+|---|---:|---:|---:|---:|
+| Class weights (`balanced`) | **0.1728 ± 0.0582** | 0.2137 | 0.3075 | — |
+| SMOTE | 0.1717 ± 0.0607 | 0.2063 | 0.2864 | — |
+| Random undersampling | 0.1493 ± 0.0668 | 0.1740 | **0.6533** | — |
+| No resampling, F1 threshold tuning | 0.1724 ± 0.0555 | 0.1895 | 0.3933 | 0.1713* |
+
+Class weights win on the requested cross-validated PR-AUC, narrowly ahead of threshold tuning and SMOTE. Random undersampling achieves much higher failure recall at the cost of the lowest PR-AUC and F1, illustrating the precision-recall trade-off. The threshold-tuning arm's mean threshold was 0.1713 across outer folds; each fold selected its own threshold using only its training data. The threshold changes F1 and recall, not PR-AUC, so the ranking is based on the models' probability scores rather than a chosen operating point. Full-precision scores are saved in `reports/imbalance_cv_results.csv`; the untouched chronological test partition remains reserved for final evaluation.
+
+*Mean of the per-outer-fold F1 thresholds selected using three-fold stratified out-of-fold predictions within each outer training fold.*
